@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Harcama Takibi</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-title" content="Harcama">
+<meta name="claude:search" content="Aylık harcama takibi uygulaması. Tutar, kategori, tarih ve not girilir, aylık toplam ve kategori dağılımı görülür. Bütçe ve gider defteri olarak da kullanılır.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#eef3f0;--card:#fff;--ink:#12312b;--mut:#5b726c;--line:#cfdcd6;--acc:#0f766e;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1b18;--card:#162622;--ink:#e4f1ec;--mut:#98b0a9;--line:#2b423c;--acc:#4fd1bf;--on:#06201c;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e1b18;--card:#162622;--ink:#e4f1ec;--mut:#98b0a9;--line:#2b423c;--acc:#4fd1bf;--on:#06201c;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Bricolage Grotesque",system-ui,sans-serif}
+main{max-width:30rem;margin:auto;padding:1rem}
+nav,li,.bar div{display:flex;align-items:center;justify-content:space-between;gap:.5rem}
+h1{font-size:1rem;margin:0;text-transform:capitalize}
+#total{font-size:clamp(2.4rem,12vw,3.6rem);font-weight:800;margin:.5rem 0 1rem;overflow-wrap:anywhere}
+form{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;background:var(--card);padding:.75rem;border-radius:14px}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem;min-width:0;width:100%}
+.wide{grid-column:1/-1}
+button{cursor:pointer;width:auto}
+#add{background:var(--acc);color:var(--on);border:0;font-weight:600}
+#add:disabled{opacity:.5}
+#msg{color:var(--mut);min-height:1.4em;margin:.5rem 0}
+.bar{margin:.6rem 0}.bar i{display:block;height:8px;border-radius:4px;background:var(--acc);margin-top:.2rem}
+ul{list-style:none;padding:0}li{border-bottom:1px solid var(--line);padding:.6rem 0}
+li span{flex:1;min-width:0;overflow-wrap:anywhere}small{display:block;color:var(--mut)}
+li button{padding:.3rem .6rem}
+</style>
+</head>
+<body>
+<main>
+<nav><button id="prev" aria-label="Önceki ay">‹</button><h1 id="month"></h1><button id="next" aria-label="Sonraki ay">›</button></nav>
+<div id="total">₺0,00</div>
+<form id="f">
+<input id="amt" inputmode="decimal" placeholder="Tutar (₺)" aria-label="Tutar" required>
+<select id="cat" aria-label="Kategori"><option>Market</option><option>Yeme içme</option><option>Ulaşım</option><option>Faturalar</option><option>Kira</option><option>Sağlık</option><option>Eğlence</option><option>Diğer</option></select>
+<input id="date" type="date" aria-label="Tarih" required class="wide">
+<input id="note" placeholder="Not (isteğe bağlı)" aria-label="Not" maxlength="80" class="wide">
+<button id="add" class="wide" disabled>Harcama ekle</button>
+</form>
+<p id="msg" role="status">Kayıtlar yükleniyor…</p>
+<div id="bars"></div>
+<ul id="list"></ul>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const tl=n=>n.toLocaleString("tr-TR",{style:"currency",currency:"TRY"});
+const pad=n=>String(n).padStart(2,"0");
+const now=new Date();
+let view=new Date(now.getFullYear(),now.getMonth(),1),items=[],store=null;
+$("date").value=now.getFullYear()+"-"+pad(now.getMonth()+1)+"-"+pad(now.getDate());
+function el(tag,text){const e=document.createElement(tag);if(text!=null)e.textContent=text;return e}
+function render(){
+  const key=view.getFullYear()+"-"+pad(view.getMonth()+1);
+  $("month").textContent=view.toLocaleDateString("tr-TR",{month:"long",year:"numeric"});
+  const m=items.filter(x=>x.date.startsWith(key)).sort((a,b)=>b.date.localeCompare(a.date));
+  const sum=m.reduce((s,x)=>s+x.k,0);
+  $("total").textContent=tl(sum/100);
+  const c={};m.forEach(x=>c[x.cat]=(c[x.cat]||0)+x.k);
+  $("bars").replaceChildren(...Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([n,v])=>{
+    const d=el("div"),h=el("div"),i=el("i");d.className="bar";
+    h.append(el("span",n),el("span",tl(v/100)));i.style.width=v/sum*100+"%";d.append(h,i);return d}));
+  $("list").replaceChildren(...m.map(x=>{
+    const li=el("li"),s=el("span",x.note||x.cat),b=el("button","Sil");
+    s.append(el("small",x.cat+", "+x.date.split("-").reverse().join(".")));
+    b.onclick=async()=>{
+      if(b.textContent==="Sil"){b.textContent="Emin misiniz?";return}
+      try{await store.del(x.id)}catch(e){$("msg").textContent="Silinemedi, tekrar deneyin."}};
+    li.append(s,el("strong",tl(x.k/100)),b);return li}));
+  if(store)$("msg").textContent=m.length?"":"Bu ayda harcama yok. İlk harcamanızı yukarıdan ekleyin.";
+}
+function local(){
+  let ok=true;
+  try{items=JSON.parse(localStorage.getItem("harcama")||"[]")}catch(e){ok=false}
+  const save=list=>{if(ok)localStorage.setItem("harcama",JSON.stringify(list));else throw 0;items=list;render()};
+  store={add:async x=>save([...items,x]),del:async id=>save(items.filter(x=>x.id!==id))};
+  $("add").disabled=!ok;render();
+  $("msg").textContent=ok?"Kayıtlar yalnızca bu cihazda tutuluyor.":"Bu görünümde kayıt yapılamıyor.";
+}
+async function start(){
+  if(!window.claude||!claude.use)return local();
+  const slow=setTimeout(()=>$("msg").textContent="Kayıtlara henüz ulaşılamadı, bekleniyor…",10000);
+  try{
+    const [db,user]=await Promise.all([claude.use("db"),claude.use("user")]);
+    if(!db||!user){clearTimeout(slow);return local()}
+    const col="data/users/"+await user.id();
+    db.collection(col).onSnapshot(s=>{
+      clearTimeout(slow);
+      items=s.docs.map(d=>d.data());
+      store={add:x=>db.doc(col+"/"+x.id).set(x),del:id=>db.doc(col+"/"+id).delete()};
+      $("add").disabled=false;render();
+    },()=>{clearTimeout(slow);$("msg").textContent="Kayıtlar okunamadı. Sayfayı yeniden açın."});
+  }catch(e){clearTimeout(slow);$("msg").textContent="Kayıtlar okunamadı. Sayfayı yeniden açın."}
+}
+$("f").onsubmit=async e=>{
+  e.preventDefault();
+  let t=$("amt").value.replace(/[\s₺]/g,"");
+  if(t.includes(",")||/^\d{1,3}(\.\d{3})+$/.test(t))t=t.replace(/\./g,"").replace(",",".");
+  const k=Math.round(Number(t)*100);
+  if(!(k>0)){$("msg").textContent="Geçerli bir tutar yazın, örneğin 125,50.";return}
+  const x={id:"h"+Date.now()+Math.random().toString(36).slice(2,6),k,cat:$("cat").value,date:$("date").value,note:$("note").value.trim()};
+  $("add").disabled=true;
+  try{
+    view=new Date(+x.date.slice(0,4),+x.date.slice(5,7)-1,1);
+    await store.add(x);$("amt").value=$("note").value="";render();
+  }catch(err){$("msg").textContent="Kaydedilemedi, tekrar deneyin."}
+  $("add").disabled=false;
+};
+$("prev").onclick=()=>{view.setMonth(view.getMonth()-1);render()};
+$("next").onclick=()=>{view.setMonth(view.getMonth()+1);render()};
+render();start();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>document.title="Harcama Takibi (çevrimdışı hazır)").catch(()=>{});
+</script>
+</body>
+</html>
